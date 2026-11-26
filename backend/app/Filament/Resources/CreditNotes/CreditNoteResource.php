@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CreditNotes;
 
+use App\Enums\UserRole;
 use App\Filament\Resources\CreditNotes\Pages\CreateCreditNote;
 use App\Filament\Resources\CreditNotes\Pages\EditCreditNote;
 use App\Filament\Resources\CreditNotes\Pages\ListCreditNotes;
@@ -43,7 +44,7 @@ class CreditNoteResource extends Resource
     public static function canAccess(): bool
     {
         $user = auth()->user();
-        if ($user instanceof User && ($user->hasProductionManagerJobRole() || $user->hasProductionSupervisorJobRole() || $user->hasRole(\App\Enums\UserRole::ProductionSupervisor))) {
+        if ($user instanceof User && ($user->hasProductionManagerJobRole() || $user->hasProductionSupervisorJobRole() || $user->hasRole(UserRole::ProductionSupervisor))) {
             return true;
         }
 
@@ -66,13 +67,15 @@ class CreditNoteResource extends Resource
             'destinationDealer:id,firm_name,dealer_code',
             'linkedOrder:id,order_no,status,dealer_id',
             'linkedSourceOrder:id,order_no,status,dealer_id',
-            'salesEmployee:id,full_name,employee_code',
+            'salesEmployee:id,full_name,employee_code,reporting_manager_id',
             'items.product:id,product_name,product_code',
+            'charges',
+            'completedByUser:id,name',
         ]);
 
         $user = auth()->user();
         if ($user instanceof User && ! $user->isAdminUser() && ! $user->isDirectorUser()
-            && ($user->hasProductionManagerJobRole() || $user->hasProductionSupervisorJobRole() || $user->hasRole(\App\Enums\UserRole::ProductionSupervisor))) {
+            && ($user->hasProductionManagerJobRole() || $user->hasProductionSupervisorJobRole() || $user->hasRole(UserRole::ProductionSupervisor))) {
             $query->where('type', CreditNote::TYPE_SALES_RETURN)
                 ->where('move_to', CreditNote::MOVE_TO_FACTORY);
         }

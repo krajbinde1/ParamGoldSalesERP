@@ -122,7 +122,34 @@ function pdfStoreCreditNote(Employee $employee, Dealer $dealer, string $type, ar
 
 function pdfMoney(float $amount): string
 {
-    return str_replace(["\u{20B9}", '₹'], 'Rs. ', IndianCurrency::formatExact($amount));
+    return str_replace(["\u{20B9}", '₹'], '', IndianCurrency::formatExact($amount));
+}
+
+function pdfAssertFitsA4($pdf): void
+{
+    $canvas = $pdf->getDomPDF()->getCanvas();
+    $margin = 10 * 72 / 25.4;
+    $right = $canvas->get_width() - $margin + 1.25;
+    $overflow = [];
+
+    $walk = function ($frame) use (&$walk, &$overflow, $right): void {
+        $box = $frame->get_border_box();
+        $edge = ($box['x'] ?? 0) + ($box['w'] ?? 0);
+        if (($box['w'] ?? 0) > 2 && $edge > $right) {
+            $node = $frame->get_node();
+            $overflow[] = trim(($node->nodeName ?? 'frame').' '.round($edge, 1));
+        }
+
+        foreach ($frame->get_children() as $child) {
+            $walk($child);
+        }
+    };
+
+    $walk($pdf->getDomPDF()->getTree()->get_root());
+
+    expect($overflow)->toBe([])
+        ->and(round($canvas->get_width(), 2))->toBe(595.28)
+        ->and(round($canvas->get_height(), 2))->toBe(841.89);
 }
 
 beforeEach(function (): void {
@@ -233,8 +260,9 @@ it('prints a sales return moved to the factory with saved item totals', function
         ->toContain('ParamGold 1 Litre')
         ->toContain('ParamGold 500 ml')
         ->toContain('Leaking bottles')
-        ->toContain('BATCH-37')
         ->toContain('38089390')
+        ->toContain('Credit Amt.')
+        ->toContain('Taxable Amt.')
         ->toContain('27AAAAA0000A1Z5')
         ->toContain('123 Test Street')
         ->toContain(pdfMoney((float) $note->amount))
@@ -244,7 +272,14 @@ it('prints a sales return moved to the factory with saved item totals', function
         ->toContain('IGST Amount')
         ->toContain('Pending for Manager Approval')
         ->not->toContain('Receiving Dealer')
-        ->not->toContain('sidebar');
+        ->not->toContain('sidebar')
+        ->not->toContain('>Packing<')
+        ->not->toContain('>Batch<')
+        ->not->toContain('BATCH-37')
+        ->toContain('size: A4 portrait')
+        ->toContain('margin: 10mm')
+        ->toContain('table-layout: fixed')
+        ->toContain('width: 11%');
 
     $pdf = Pdf::loadView('filament.resources.credit-notes.credit-note-pdf', ['document' => $document])
         ->setPaper('a4', 'portrait')
@@ -253,6 +288,8 @@ it('prints a sales return moved to the factory with saved item totals', function
 
     expect($binary)->toStartWith('%PDF')
         ->and($pdf->getDomPDF()->getCanvas()->get_page_count())->toBe(1);
+
+    pdfAssertFitsA4($pdf);
 });
 
 it('prints a sales return moved to another dealer with receiving details', function (): void {
@@ -327,7 +364,7 @@ it('prints a rate difference credit note without inventing gst', function (): vo
         ->and($document['lines'][0]['final_raw'])->toBe(100.0)
         ->and($document['lines'][1]['final_raw'])->toBe(40.0)
         ->and($document['lines'][0]['gst_percent'])->toBe(CreditNotePdfDocument::UNAVAILABLE)
-        ->and($document['lines'][1]['packing'])->toBe(CreditNotePdfDocument::UNAVAILABLE)
+        ->and($document['lines'][1]['code_hsn'])->toBe($second->product_code)
         ->and($document['summary']['total_quantity'])->toBe('10 Nos, 4 Box')
         ->and($document['header']['returning']['gstin'])->toBe(CreditNotePdfDocument::UNAVAILABLE)
         ->and($document['header']['move_to'])->toBe(CreditNotePdfDocument::NOT_APPLICABLE);
@@ -336,11 +373,19 @@ it('prints a rate difference credit note without inventing gst', function (): vo
     expect($html)->toContain('Rate Difference')
         ->toContain('Rate Product A')
         ->toContain('Rate Product B')
-        ->toContain('Original Billed Rate')
-        ->toContain('Revised Rate')
+        ->toContain('Orig. Rate')
+        ->toContain('Rev. Rate')
+        ->toContain('Credit Amt.')
         ->toContain(pdfMoney(140))
         ->toContain('Rupees One Hundred Forty Only')
-        ->not->toContain('Returned Qty');
+        ->not->toContain('Returned Qty')
+        ->not->toContain('>Packing<');
+
+    $ratePdf = Pdf::loadView('filament.resources.credit-notes.credit-note-pdf', ['document' => $document])
+        ->setPaper('a4', 'portrait')
+        ->setOption('isPhpEnabled', true);
+    $ratePdf->output();
+    pdfAssertFitsA4($ratePdf);
 });
 
 it('uses igst when the dealer state differs from the configured company state', function (): void {
@@ -387,7 +432,7 @@ it('prints configured company address and gstin and embeds a supporting image', 
         ->and($document['supporting']['present'])->toBeTrue()
         ->and($document['supporting']['is_image'])->toBeTrue()
         ->and($document['supporting']['src'])->toStartWith('data:image/')
-        ->and($document['lines'][0]['code_hsn'])->toContain(' / '.CreditNotePdfDocument::UNAVAILABLE);
+        ->and($document['lines'][0]['code_hsn'])->toBe($product->product_code);
 
     $html = view('filament.resources.credit-notes.credit-note-pdf', ['document' => $document])->render();
     expect($html)->toContain('MIDC Waluj, Aurangabad')
@@ -512,6 +557,7 @@ it('extends to extra pages when the item list does not fit on one page', functio
     $pdf->output();
 
     expect($pdf->getDomPDF()->getCanvas()->get_page_count())->toBeGreaterThan(1);
+    pdfAssertFitsA4($pdf);
 });
 
 it('blocks guests and users who cannot view the credit note', function (): void {

@@ -55,8 +55,12 @@ final class DealerLedgerDocumentLinkService
         $resolvedIds = $this->resolvedSourceIds($entries);
         $orders = Order::query()->whereIn('id', $resolvedIds['orders'])->get()->keyBy('id');
         $collections = Collection::withTrashed()->whereIn('id', $resolvedIds['collections'])->get()->keyBy('id');
+        $creditNoteIds = array_values(array_unique(array_merge(
+            $orders->pluck('source_credit_note_id')->filter()->map(fn ($id): int => (int) $id)->all(),
+            $resolvedIds['credit_notes'],
+        )));
         $creditNotes = CreditNote::withTrashed()
-            ->whereIn('id', $orders->pluck('source_credit_note_id')->filter()->map(fn ($id): int => (int) $id)->all())
+            ->whereIn('id', $creditNoteIds)
             ->get()
             ->keyBy('id');
 
@@ -67,12 +71,13 @@ final class DealerLedgerDocumentLinkService
 
     /**
      * @param  list<array<string, mixed>>  $entries
-     * @return array{orders: list<int>, collections: list<int>, by_row: array<int, int>}
+     * @return array{orders: list<int>, collections: list<int>, credit_notes: list<int>, by_row: array<int, int>}
      */
     private function resolvedSourceIds(array $entries): array
     {
         $orders = [];
         $collections = [];
+        $creditNotes = [];
         $byRow = [];
 
         foreach ($entries as $index => $entry) {
@@ -91,11 +96,15 @@ final class DealerLedgerDocumentLinkService
             if ($source === DealerTallyEntry::SOURCE_COLLECTION) {
                 $collections[] = $sourceId;
             }
+            if ($source === DealerTallyEntry::SOURCE_CREDIT_NOTE) {
+                $creditNotes[] = $sourceId;
+            }
         }
 
         return [
             'orders' => array_values(array_unique($orders)),
             'collections' => array_values(array_unique($collections)),
+            'credit_notes' => array_values(array_unique($creditNotes)),
             'by_row' => $byRow,
         ];
     }
@@ -126,6 +135,7 @@ final class DealerLedgerDocumentLinkService
             DealerTallyEntry::SOURCE_SALES_ORDER => $this->salesLink($dealer, $user, $entry, $orders),
             DealerTallyEntry::SOURCE_COLLECTION => $this->collectionLink($dealer, $user, $entry, $collections),
             DealerTallyEntry::SOURCE_CREDIT_NOTE_ORDER => $this->creditNoteLink($dealer, $user, $entry, $orders, $creditNotes),
+            DealerTallyEntry::SOURCE_CREDIT_NOTE => $this->directCreditNoteLink($dealer, $user, $entry, $creditNotes),
             default => $blank,
         };
     }
@@ -242,6 +252,45 @@ final class DealerLedgerDocumentLinkService
         ));
     }
 
+    /**
+     * Factory and rate-difference credits store the credit note id directly.
+     *
+     * @param  \Illuminate\Support\Collection<int, CreditNote>  $creditNotes
+     * @return array<string, mixed>
+     */
+    private function directCreditNoteLink(Dealer $dealer, ?User $user, array $entry, $creditNotes): array
+    {
+        $reference = $this->referenceNo($entry);
+        $creditNoteId = $this->sourceIdFor($entry);
+        $base = $this->blankLink(self::TRANSACTION_CREDIT_NOTE, $reference, self::SOURCE_CREDIT_NOTE, $creditNoteId);
+        if ($creditNoteId === null) {
+            return $base;
+        }
+
+        $creditNote = $creditNotes->get($creditNoteId);
+        if (! $creditNote instanceof CreditNote || $creditNote->trashed()) {
+            return $this->unavailable($base, 'This credit note is no longer available.');
+        }
+        if ((int) $creditNote->dealer_id !== (int) $dealer->id) {
+            return $this->unavailable($base, 'This credit note does not belong to this dealer.');
+        }
+        if (! $this->canOpenCreditNote($user, $creditNote)) {
+            return $base;
+        }
+
+        $base['transaction_type'] = $creditNote->type === CreditNote::TYPE_SALES_RETURN
+            ? self::TRANSACTION_SALES_RETURN
+            : self::TRANSACTION_CREDIT_NOTE;
+        $documentUrl = null;
+        if (filled($creditNote->supporting_document_path) && Storage::disk('public')->exists((string) $creditNote->supporting_document_path)) {
+            $documentUrl = $creditNote->documentUrl();
+        }
+
+        return $this->openable($base, $creditNote->id, $documentUrl, $this->panelUrl(
+            fn (): string => CreditNoteResource::getUrl('view', ['record' => $creditNote]),
+        ));
+    }
+
     private function canOpenOrder(?User $user, Order $order): bool
     {
         if ($user === null) {
@@ -314,7 +363,7 @@ final class DealerLedgerDocumentLinkService
         return match ((string) ($entry['source'] ?? '')) {
             DealerTallyEntry::SOURCE_SALES_ORDER => self::TRANSACTION_SALES_INVOICE,
             DealerTallyEntry::SOURCE_COLLECTION => self::TRANSACTION_PAYMENT,
-            DealerTallyEntry::SOURCE_CREDIT_NOTE_ORDER => self::TRANSACTION_CREDIT_NOTE,
+            DealerTallyEntry::SOURCE_CREDIT_NOTE_ORDER, DealerTallyEntry::SOURCE_CREDIT_NOTE => self::TRANSACTION_CREDIT_NOTE,
             DealerTallyEntry::SOURCE_TALLY_IMPORT => self::TRANSACTION_TALLY_IMPORT,
             DealerTallyEntry::SOURCE_TALLY_JOURNAL => self::TRANSACTION_TALLY_JOURNAL,
             default => 'ledger_entry',

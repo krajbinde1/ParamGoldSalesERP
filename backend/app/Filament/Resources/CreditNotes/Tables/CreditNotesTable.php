@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CreditNotes\Tables;
 
 use App\Actions\CreditNotes\CompleteCreditNote;
 use App\Actions\CreditNotes\RejectCreditNoteWithRemarks;
+use App\Filament\Resources\CreditNotes\Schemas\CreditNoteCompletionForm;
 use App\Filament\Support\EmployeeSelect;
 use App\Filament\Support\TodayDateFilter;
 use App\Models\CreditNote;
@@ -11,6 +12,7 @@ use App\Models\Dealer;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\ViewAction;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
@@ -78,8 +80,8 @@ class CreditNotesTable
                 Filter::make('date_range')
                     ->label('Date range')
                     ->schema([
-                        \Filament\Forms\Components\DatePicker::make('from')->label('From')->native(false),
-                        \Filament\Forms\Components\DatePicker::make('until')->label('To')->native(false),
+                        DatePicker::make('from')->label('From')->native(false),
+                        DatePicker::make('until')->label('To')->native(false),
                     ])
                     ->query(function (Builder $query, array $data): Builder {
                         return $query
@@ -90,27 +92,23 @@ class CreditNotesTable
             ])
             ->recordActions([
                 ViewAction::make(),
-                Action::make('complete')
-                    ->label('Mark Generated')
-                    ->color('success')
-                    ->visible(fn (CreditNote $record): bool => Gate::forUser(auth()->user())->allows('complete', $record))
-                    ->authorize(fn (CreditNote $record): bool => Gate::forUser(auth()->user())->allows('complete', $record))
-                    ->requiresConfirmation()
-                    ->modalHeading('Mark Credit Note Generated')
-                    ->form([
-                        Textarea::make('completion_remark')
-                            ->label('Remarks')
-                            ->rows(2),
-                    ])
-                    ->action(function (CreditNote $record, array $data): void {
-                        app(CompleteCreditNote::class)->execute(
-                            creditNote: $record,
-                            actor: auth()->user(),
-                            remark: $data['completion_remark'] ?? null,
-                        );
+                CreditNoteCompletionForm::configureForRecord(
+                    Action::make('complete')
+                        ->label('Mark Generated')
+                        ->color('success')
+                        ->visible(fn (CreditNote $record): bool => Gate::forUser(auth()->user())->allows('complete', $record))
+                        ->authorize(fn (CreditNote $record): bool => Gate::forUser(auth()->user())->allows('complete', $record))
+                        ->action(function (CreditNote $record, array $data): void {
+                            app(CompleteCreditNote::class)->execute(
+                                creditNote: $record,
+                                actor: auth()->user(),
+                                remark: $data['completion_remark'] ?? null,
+                                charges: is_array($data['charges'] ?? null) ? $data['charges'] : [],
+                            );
 
-                        Notification::make()->title('Credit Note marked as generated.')->success()->send();
-                    }),
+                            Notification::make()->title('Credit Note marked as generated.')->success()->send();
+                        }),
+                ),
                 Action::make('reject')
                     ->label('Reject')
                     ->color('danger')

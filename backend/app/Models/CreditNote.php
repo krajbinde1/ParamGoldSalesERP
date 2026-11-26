@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\UserRole;
 use App\Support\PublicMediaUrl;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -121,6 +122,8 @@ class CreditNote extends Model
         'bill_reference',
         'credit_note_date',
         'amount',
+        'total_deduction_charges',
+        'final_net_amount',
         'remarks',
         'supporting_document_path',
         'status',
@@ -148,6 +151,8 @@ class CreditNote extends Model
         return [
             'credit_note_date' => 'date',
             'amount' => 'decimal:2',
+            'total_deduction_charges' => 'decimal:2',
+            'final_net_amount' => 'decimal:2',
             'approved_at' => 'datetime',
             'production_approved_at' => 'datetime',
             'stock_posted_at' => 'datetime',
@@ -217,6 +222,29 @@ class CreditNote extends Model
     public function items(): HasMany
     {
         return $this->hasMany(CreditNoteItem::class);
+    }
+
+    public function charges(): HasMany
+    {
+        return $this->hasMany(CreditNoteCharge::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    public function originalAmount(): float
+    {
+        return round((float) $this->amount, 2);
+    }
+
+    /**
+     * Amount credited to the dealer after completion.
+     * Historical notes completed before deduction charges keep the original amount.
+     */
+    public function ledgerPostingAmount(): float
+    {
+        if ($this->final_net_amount !== null) {
+            return round((float) $this->final_net_amount, 2);
+        }
+
+        return $this->originalAmount();
     }
 
     public function approvedByUser(): BelongsTo
@@ -294,7 +322,7 @@ class CreditNote extends Model
             return self::REJECTED_BY_ROLE_ADMIN;
         }
 
-        if ($actor->hasRole(\App\Enums\UserRole::ProductionSupervisor)
+        if ($actor->hasRole(UserRole::ProductionSupervisor)
             || $actor->hasProductionManagerJobRole()
             || $actor->hasProductionSupervisorJobRole()) {
             return self::REJECTED_BY_ROLE_PRODUCTION_MANAGER;

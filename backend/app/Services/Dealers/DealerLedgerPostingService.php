@@ -3,12 +3,15 @@
 namespace App\Services\Dealers;
 
 use App\Models\Collection;
+use App\Models\CreditNote;
 use App\Models\Dealer;
 use App\Models\DealerTallyEntry;
 use App\Models\Order;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final class DealerLedgerPostingService
 {
@@ -57,9 +60,12 @@ final class DealerLedgerPostingService
             return null;
         }
 
-        $order->loadMissing('sourceCreditNote:id,credit_note_no');
-        $amount = round((float) ($order->unrounded_grand_total ?? $order->grand_total), 2);
-        if ($amount <= 0.0) {
+        $order->loadMissing('sourceCreditNote:id,credit_note_no,amount,final_net_amount');
+        $usesCompletedNet = $order->sourceCreditNote?->final_net_amount !== null;
+        $amount = $usesCompletedNet
+            ? round((float) $order->sourceCreditNote->final_net_amount, 2)
+            : round((float) ($order->unrounded_grand_total ?? $order->grand_total), 2);
+        if (! $usesCompletedNet && $amount <= 0.0) {
             $this->removeSourceCreditOrder($order);
 
             return null;
@@ -78,6 +84,97 @@ final class DealerLedgerPostingService
             voucherType: 'Credit Note',
             voucherNo: (string) $creditNoteNo,
         );
+    }
+
+    /**
+     * One dealer credit for the completed credit note. Updates the approval-time
+     * credit-note row when it already exists so completion cannot post twice.
+     * The credit is the final net amount. Item GST is not recalculated.
+     */
+    public function syncCompletedCreditNote(CreditNote $creditNote, float $netAmount): DealerTallyEntry
+    {
+        $net = round($netAmount, 2);
+        if ($net < 0) {
+            throw ValidationException::withMessages([
+                'charges' => ['Final net Credit Note amount cannot be negative.'],
+            ]);
+        }
+
+        $creditNote->loadMissing('linkedSourceOrder');
+        $date = $creditNote->credit_note_date?->toDateString()
+            ?? Carbon::now('Asia/Kolkata')->toDateString();
+        $voucherNo = (string) $creditNote->credit_note_no;
+
+        return DB::transaction(function () use ($creditNote, $net, $date, $voucherNo): DealerTallyEntry {
+            $existing = $this->lockedCreditNoteLedgerEntry($creditNote);
+            $attributes = [
+                'dealer_id' => (int) $creditNote->dealer_id,
+                'entry_date' => $date,
+                'particulars' => 'Credit Note '.$voucherNo,
+                'voucher_type' => 'Credit Note',
+                'voucher_no' => $voucherNo,
+                'debit' => 0,
+                'credit' => $net,
+            ];
+
+            if ($existing !== null) {
+                if ($this->salesReconciler->isReconciled($existing)
+                    && abs(round((float) $existing->credit, 2) - $net) >= 0.01) {
+                    throw ValidationException::withMessages([
+                        'charges' => ['This Credit Note is already reconciled in the dealer ledger and its posted amount cannot be changed.'],
+                    ]);
+                }
+
+                if (! $this->salesReconciler->isReconciled($existing)) {
+                    $existing->fill($attributes);
+                    $existing->save();
+                }
+
+                return $existing->refresh();
+            }
+
+            $fingerprint = DealerTallyEntry::makeSourceFingerprint(
+                DealerTallyEntry::SOURCE_CREDIT_NOTE,
+                (int) $creditNote->id,
+            );
+
+            try {
+                return DealerTallyEntry::query()->create([
+                    ...$attributes,
+                    'import_id' => null,
+                    'source' => DealerTallyEntry::SOURCE_CREDIT_NOTE,
+                    'source_id' => (int) $creditNote->id,
+                    'erp_reference' => null,
+                    'fingerprint' => $fingerprint,
+                    'source_row' => null,
+                ]);
+            } catch (UniqueConstraintViolationException) {
+                $conflict = DealerTallyEntry::query()
+                    ->where('fingerprint', $fingerprint)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($conflict === null) {
+                    throw ValidationException::withMessages([
+                        'charges' => ['The dealer ledger entry for this Credit Note could not be saved.'],
+                    ]);
+                }
+
+                if (! $this->salesReconciler->isReconciled($conflict)) {
+                    $conflict->fill($attributes);
+                    $conflict->save();
+                }
+
+                return $conflict->refresh();
+            }
+        });
+    }
+
+    public function postedCreditAmount(CreditNote $creditNote): ?float
+    {
+        $entry = $this->findCreditNoteLedgerEntry($creditNote);
+
+        return $entry === null ? null : round((float) $entry->credit, 2);
     }
 
     public function removeSourceCreditOrder(Order $order): void
@@ -513,6 +610,49 @@ final class DealerLedgerPostingService
 
                 $entry->delete();
             });
+    }
+
+    private function findCreditNoteLedgerEntry(CreditNote $creditNote): ?DealerTallyEntry
+    {
+        return $this->creditNoteLedgerQuery($creditNote)->first();
+    }
+
+    private function lockedCreditNoteLedgerEntry(CreditNote $creditNote): ?DealerTallyEntry
+    {
+        return $this->creditNoteLedgerQuery($creditNote)->lockForUpdate()->first();
+    }
+
+    private function creditNoteLedgerQuery(CreditNote $creditNote): Builder
+    {
+        $directFingerprint = DealerTallyEntry::makeSourceFingerprint(
+            DealerTallyEntry::SOURCE_CREDIT_NOTE,
+            (int) $creditNote->id,
+        );
+        $orderId = (int) ($creditNote->linked_source_order_id ?? 0);
+        $orderFingerprint = $orderId > 0
+            ? DealerTallyEntry::makeSourceFingerprint(DealerTallyEntry::SOURCE_CREDIT_NOTE_ORDER, $orderId)
+            : null;
+
+        return DealerTallyEntry::query()
+            ->where(function ($query) use ($creditNote, $directFingerprint, $orderId, $orderFingerprint): void {
+                $query->where('fingerprint', $directFingerprint)
+                    ->orWhere(function ($inner) use ($creditNote): void {
+                        $inner->where('source', DealerTallyEntry::SOURCE_CREDIT_NOTE)
+                            ->where('source_id', $creditNote->id);
+                    });
+
+                if ($orderId > 0 && $orderFingerprint !== null) {
+                    $query->orWhere('fingerprint', $orderFingerprint)
+                        ->orWhere(function ($inner) use ($orderId): void {
+                            $inner->where('source', DealerTallyEntry::SOURCE_CREDIT_NOTE_ORDER)
+                                ->where('source_id', $orderId);
+                        });
+                }
+            })
+            ->orderByRaw(
+                'CASE WHEN source = ? THEN 0 ELSE 1 END',
+                [DealerTallyEntry::SOURCE_CREDIT_NOTE],
+            );
     }
 
     private function lockedExistingErpEntry(string $source, int $sourceId, string $fingerprint): ?DealerTallyEntry

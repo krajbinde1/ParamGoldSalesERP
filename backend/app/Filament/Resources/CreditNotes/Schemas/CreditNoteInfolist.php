@@ -4,6 +4,8 @@ namespace App\Filament\Resources\CreditNotes\Schemas;
 
 use App\Filament\Resources\Orders\OrderResource;
 use App\Models\CreditNote;
+use App\Services\Dealers\DealerLedgerPostingService;
+use App\Support\IndianCurrency;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -132,6 +134,53 @@ class CreditNoteInfolist
                                 'default' => 1,
                                 'md' => 3,
                             ]),
+                    ]),
+                Section::make('Deduction Charges & Final Amount')
+                    ->visible(fn (CreditNote $record): bool => $record->status === CreditNote::STATUS_COMPLETED)
+                    ->schema([
+                        TextEntry::make('amount')
+                            ->label('Original Credit Note Amount')
+                            ->formatStateUsing(fn ($state): string => IndianCurrency::formatExact($state)),
+                        TextEntry::make('no_charges')
+                            ->label('Charges')
+                            ->state('No deduction charges recorded.')
+                            ->visible(fn (CreditNote $record): bool => $record->charges->isEmpty()),
+                        RepeatableEntry::make('charges')
+                            ->label('Charges')
+                            ->visible(fn (CreditNote $record): bool => $record->charges->isNotEmpty())
+                            ->schema([
+                                TextEntry::make('particulars')->label('Charge Name / Particulars'),
+                                TextEntry::make('amount')
+                                    ->label('Charge Amount')
+                                    ->formatStateUsing(fn ($state): string => IndianCurrency::formatExact($state)),
+                            ])
+                            ->columns(2),
+                        TextEntry::make('total_deduction_charges')
+                            ->label('Total Deduction Charges')
+                            ->placeholder('Not recorded')
+                            ->formatStateUsing(fn ($state): string => $state === null ? 'Not recorded' : IndianCurrency::formatExact($state)),
+                        TextEntry::make('final_net_amount')
+                            ->label('Final Net Credit Note Amount')
+                            ->placeholder('Not recorded')
+                            ->formatStateUsing(fn ($state): string => $state === null ? 'Not recorded' : IndianCurrency::formatExact($state)),
+                        TextEntry::make('ledger_posting_amount')
+                            ->label('Dealer Ledger Posting Amount')
+                            ->state(function (CreditNote $record): string {
+                                $posted = app(DealerLedgerPostingService::class)->postedCreditAmount($record);
+
+                                return $posted === null ? 'Not posted' : IndianCurrency::formatExact($posted);
+                            }),
+                        TextEntry::make('completedByUser.name')
+                            ->label('Completed By')
+                            ->placeholder('—'),
+                        TextEntry::make('completed_at')
+                            ->label('Completed Date and Time')
+                            ->dateTime('d M Y, h:i A')
+                            ->placeholder('—'),
+                    ])
+                    ->columns([
+                        'default' => 1,
+                        'md' => 2,
                     ]),
                 Section::make('Approval Timeline')
                     ->schema([

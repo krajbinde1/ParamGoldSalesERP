@@ -35,6 +35,7 @@ final class CreditNotePdfDocument
             'destinationDealer' => fn ($query) => $query->withTrashed(),
             'salesEmployee:id,full_name,employee_code,designation',
             'items.product' => fn ($query) => $query->withTrashed(),
+            'charges',
             'approvedByUser:id,name,role,job_role,employee_id',
             'approvedByUser.employee:id,full_name,designation',
             'productionApprovedByUser:id,name,role,job_role,employee_id',
@@ -157,7 +158,7 @@ final class CreditNotePdfDocument
         return [
             'sr' => $serial,
             'product' => $this->text($product?->product_name),
-            'packing' => $this->text($product?->pack_size),
+            'code_hsn' => $this->codeAndHsn($product?->product_code, $product?->hsn_code),
             'quantity' => $this->quantity($item->quantity !== null ? (float) $item->quantity : null),
             'quantity_raw' => $item->quantity !== null ? (float) $item->quantity : null,
             'uom' => $this->text($product?->uom),
@@ -184,8 +185,23 @@ final class CreditNotePdfDocument
         $taxable = $this->sumWhenComplete($items, 'taxable_amount');
         $gst = $this->sumWhenComplete($items, 'gst_amount');
         $lineTotal = round($items->sum(fn (CreditNoteItem $item): float => (float) ($item->final_amount ?? $item->amount ?? 0)), 2);
-        $net = round((float) $creditNote->amount, 2);
-        $roundOff = round($net - $lineTotal, 2);
+        $original = round((float) $creditNote->amount, 2);
+        $creditNote->loadMissing('charges');
+        $charges = $creditNote->charges
+            ->map(fn ($charge): array => [
+                'particulars' => (string) $charge->particulars,
+                'amount' => round((float) $charge->amount, 2),
+                'amount_label' => $this->money(round((float) $charge->amount, 2)),
+            ])
+            ->values()
+            ->all();
+        $deduction = $creditNote->total_deduction_charges !== null
+            ? round((float) $creditNote->total_deduction_charges, 2)
+            : round(array_sum(array_column($charges, 'amount')), 2);
+        $net = $creditNote->final_net_amount !== null
+            ? round((float) $creditNote->final_net_amount, 2)
+            : round($original - $deduction, 2);
+        $roundOff = round($original - $lineTotal, 2);
         $tax = $this->taxSplit($gst, $items, $creditNote->dealer?->state);
 
         return [
@@ -209,6 +225,11 @@ final class CreditNotePdfDocument
             'round_off' => $roundOff,
             'round_off_label' => $this->money($roundOff),
             'line_total' => $lineTotal,
+            'original' => $original,
+            'original_label' => $this->money($original),
+            'charges' => $charges,
+            'deduction' => $deduction,
+            'deduction_label' => $this->money($deduction),
             'net' => $net,
             'net_label' => $this->money($net),
             'net_in_words' => IndianCurrency::inWords($net),
@@ -594,10 +615,18 @@ final class CreditNotePdfDocument
 
     private function codeAndHsn(?string $code, ?string $hsn): string
     {
-        $codeText = filled($code) ? trim((string) $code) : self::UNAVAILABLE;
-        $hsnText = filled($hsn) ? trim((string) $hsn) : self::UNAVAILABLE;
+        $codeText = filled($code) ? trim((string) $code) : '';
+        $hsnText = filled($hsn) ? trim((string) $hsn) : '';
 
-        return $codeText.' / '.$hsnText;
+        if ($codeText !== '' && $hsnText !== '') {
+            return $codeText.' / '.$hsnText;
+        }
+
+        if ($codeText !== '') {
+            return $codeText;
+        }
+
+        return $hsnText !== '' ? $hsnText : self::UNAVAILABLE;
     }
 
     private function discount(mixed $percentage, mixed $amount): string
@@ -673,7 +702,7 @@ final class CreditNotePdfDocument
 
         return str_replace(
             ["\u{20B9}", '₹'],
-            'Rs. ',
+            '',
             IndianCurrency::formatExact($value),
         );
     }

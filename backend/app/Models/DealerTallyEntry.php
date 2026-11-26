@@ -22,6 +22,8 @@ class DealerTallyEntry extends Model
 
     public const SOURCE_CREDIT_NOTE_ORDER = 'credit_note_order';
 
+    public const SOURCE_CREDIT_NOTE = 'credit_note';
+
     public const SOURCE_LABEL_TALLY_JOURNAL = 'Tally - Journal/Adjustment';
 
     public const SALES_ENTRY_KEY = 'sales';
@@ -260,7 +262,7 @@ class DealerTallyEntry extends Model
         if ((string) $source === self::SOURCE_COLLECTION) {
             return 'ERP - Collection';
         }
-        if ((string) $source === self::SOURCE_CREDIT_NOTE_ORDER) {
+        if ((string) $source === self::SOURCE_CREDIT_NOTE_ORDER || (string) $source === self::SOURCE_CREDIT_NOTE) {
             return 'ERP - Credit Note';
         }
         if ((string) $source === self::SOURCE_TALLY_JOURNAL || self::isJournalVoucherType($voucherType)) {

@@ -6,6 +6,7 @@ use App\Actions\CreditNotes\ApproveCreditNoteByProduction;
 use App\Actions\CreditNotes\CompleteCreditNote;
 use App\Actions\CreditNotes\RejectCreditNoteWithRemarks;
 use App\Filament\Resources\CreditNotes\CreditNoteResource;
+use App\Filament\Resources\CreditNotes\Schemas\CreditNoteCompletionForm;
 use App\Models\CreditNote;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
@@ -52,34 +53,37 @@ class ViewCreditNote extends ViewRecord
                     Notification::make()->title('Factory return approved. Stock updated.')->success()->send();
                     $this->refreshFormData(['status', 'production_approved_by', 'production_approved_at', 'stock_posted_at']);
                 }),
-            Action::make('complete')
-                ->label('Mark Generated / Completed')
-                ->color('success')
-                ->visible(fn (): bool => Gate::forUser(auth()->user())->allows('complete', $record))
-                ->authorize(fn (): bool => Gate::forUser(auth()->user())->allows('complete', $record))
-                ->requiresConfirmation()
-                ->modalHeading('Mark Credit Note Generated')
-                ->form([
-                    Textarea::make('completion_remark')
-                        ->label('Remarks')
-                        ->rows(2),
-                ])
-                ->action(function (array $data) use ($record): void {
-                    app(CompleteCreditNote::class)->execute(
-                        creditNote: $record,
-                        actor: auth()->user(),
-                        remark: $data['completion_remark'] ?? null,
-                    );
+            CreditNoteCompletionForm::configure(
+                Action::make('complete')
+                    ->label('Mark Generated / Completed')
+                    ->color('success')
+                    ->visible(fn (): bool => Gate::forUser(auth()->user())->allows('complete', $this->getRecord()))
+                    ->authorize(fn (): bool => Gate::forUser(auth()->user())->allows('complete', $this->getRecord()))
+                    ->action(function (array $data): void {
+                        /** @var CreditNote $record */
+                        $record = $this->getRecord();
+                        app(CompleteCreditNote::class)->execute(
+                            creditNote: $record,
+                            actor: auth()->user(),
+                            remark: $data['completion_remark'] ?? null,
+                            charges: is_array($data['charges'] ?? null) ? $data['charges'] : [],
+                        );
 
-                    Notification::make()->title('Credit Note marked as generated.')->success()->send();
+                        Notification::make()->title('Credit Note marked as generated.')->success()->send();
 
-                    $this->refreshFormData([
-                        'status',
-                        'completed_by',
-                        'completed_at',
-                        'completion_remark',
-                    ]);
-                }),
+                        $record->unsetRelation('charges');
+                        $this->refreshFormData([
+                            'status',
+                            'completed_by',
+                            'completed_at',
+                            'completion_remark',
+                            'amount',
+                            'total_deduction_charges',
+                            'final_net_amount',
+                        ]);
+                    }),
+                $record,
+            ),
             Action::make('reject')
                 ->label('Reject')
                 ->color('danger')

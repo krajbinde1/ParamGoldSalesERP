@@ -4,92 +4,107 @@
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
     <title>Credit Note {{ $document['header']['number'] }}</title>
     <style>
-        @page { size: A4 portrait; margin: 8mm 8mm 14mm 8mm; }
+        @page { size: A4 portrait; margin: 10mm; }
         * { box-sizing: border-box; }
-        body {
-            font-family: DejaVu Sans, sans-serif;
-            font-size: 9px;
-            line-height: 1.3;
-            color: #000000;
-            background: #ffffff;
+        html, body {
             margin: 0;
             padding: 0;
         }
-        table { width: 100%; border-collapse: collapse; }
-        .letterhead td { vertical-align: top; border: none; padding: 0 0 4px; }
-        .logo { width: 54px; }
-        .logo img { width: 48px; height: auto; }
-        .company-name { font-size: 14px; font-weight: bold; margin: 0; }
-        .company-meta { margin: 1px 0 0; font-size: 8px; }
+        body {
+            font-family: DejaVu Sans, sans-serif;
+            font-size: 9pt;
+            line-height: 1.25;
+            color: #000000;
+            background: #ffffff;
+        }
+        table { width: 100%; max-width: 190mm; border-collapse: collapse; }
+        .letterhead td { vertical-align: top; border: none; padding: 0 0 2px; }
+        .logo { width: 42px; }
+        .logo img { width: 36px; height: auto; }
+        .company-name { font-size: 12pt; font-weight: bold; margin: 0; }
+        .company-meta { margin: 0; font-size: 8pt; }
         .doc-title {
-            margin: 4px 0 6px;
+            margin: 2px 0 4px;
             text-align: center;
-            font-size: 13px;
+            font-size: 11pt;
             font-weight: bold;
-            letter-spacing: 0.12em;
-            border-top: 1.5px solid #000000;
-            border-bottom: 1.5px solid #000000;
-            padding: 3px 0;
+            letter-spacing: 0.08em;
+            border-top: 1px solid #000000;
+            border-bottom: 1px solid #000000;
+            padding: 2px 0;
         }
         .meta td, .items th, .items td, .summary td, .history th, .history td, .block td {
             border: 1px solid #000000;
-            padding: 2px 4px;
+            padding: 1px 3px;
             vertical-align: top;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
         }
-        .meta { margin-bottom: 6px; }
+        .meta { margin-bottom: 4px; table-layout: fixed; font-size: 8pt; }
         .meta .label, .block .label {
-            width: 18%;
-            font-size: 7.5px;
+            width: 22%;
+            font-size: 7.5pt;
             font-weight: bold;
             text-transform: uppercase;
             background: #f2f2f2;
         }
-        .items { margin-bottom: 6px; }
+        .amount-note { margin: 0 0 2px; font-size: 8pt; text-align: right; }
+        .items {
+            width: 100%;
+            max-width: 190mm;
+            margin-bottom: 4px;
+            table-layout: fixed;
+            font-size: 8.5pt;
+        }
         .items thead { display: table-header-group; }
         .items tr, .items td, .items th { page-break-inside: avoid; }
         .items th {
             background: #f2f2f2;
-            font-size: 7px;
+            font-size: 8pt;
             font-weight: bold;
-            text-transform: uppercase;
             text-align: left;
+            padding: 2px 2px;
         }
-        .num { text-align: right; white-space: nowrap; }
+        .items td { padding: 2px 2px; }
+        .num { text-align: right; white-space: normal; }
         .wrap { word-wrap: break-word; overflow-wrap: break-word; }
         .product { font-weight: bold; }
-        .reason { font-size: 7px; margin-top: 1px; }
+        .reason { font-size: 7.5pt; margin-top: 1px; }
         .keep { page-break-inside: avoid; }
-        .summary { width: 58%; margin-left: auto; margin-bottom: 4px; }
-        .summary .label { width: 62%; }
-        .summary .net td { font-weight: bold; background: #f2f2f2; font-size: 10px; }
-        .words { margin: 0 0 6px; font-size: 8px; }
+        .summary { width: 100%; max-width: 190mm; margin: 0 0 3px; table-layout: fixed; font-size: 8.5pt; }
+        .summary .label { width: 72%; }
+        .summary .net td { font-weight: bold; background: #f2f2f2; font-size: 9pt; }
+        .words { margin: 0 0 4px; font-size: 8.5pt; }
         .section {
-            font-size: 8px;
+            font-size: 8pt;
             font-weight: bold;
             text-transform: uppercase;
-            margin: 6px 0 2px;
+            margin: 4px 0 2px;
         }
         .remarks, .rejection {
             border: 1px solid #000000;
-            padding: 3px 4px;
-            min-height: 16px;
+            padding: 2px 3px;
+            min-height: 14px;
             white-space: pre-wrap;
             word-wrap: break-word;
+            font-size: 8pt;
         }
-        .history { margin-bottom: 4px; }
-        .history th { background: #f2f2f2; font-size: 7px; text-transform: uppercase; text-align: left; }
+        .history { margin-bottom: 3px; table-layout: fixed; font-size: 8pt; }
+        .history th { background: #f2f2f2; font-size: 8pt; text-align: left; }
+        .signs { table-layout: fixed; }
         .signs td {
             width: 33.33%;
             border: none;
             vertical-align: bottom;
-            padding: 8px 8px 0 0;
-            font-size: 8px;
+            padding: 6px 6px 0 0;
+            font-size: 8pt;
+            word-wrap: break-word;
         }
-        .sign-space { height: 28px; }
+        .sign-space { height: 22px; }
         .sign-line { border-top: 1px solid #000000; padding-top: 2px; font-weight: bold; }
-        .muted { font-size: 7.5px; }
-        .supporting { page-break-inside: avoid; margin-top: 6px; }
-        .supporting img { max-width: 100%; max-height: 240px; width: auto; height: auto; }
+        .muted { font-size: 7.5pt; }
+        .supporting { page-break-inside: avoid; margin-top: 4px; max-width: 190mm; }
+        .supporting img { max-width: 190mm; max-height: 70mm; width: auto; height: auto; }
         .empty { text-align: center; font-style: italic; }
     </style>
 </head>
@@ -171,23 +186,36 @@
         @endif
     </table>
 
+    <p class="amount-note">Amounts in Rs.</p>
+
     @if ($salesReturn)
         <table class="items">
+            <colgroup>
+                <col style="width: 4%">
+                <col style="width: 20%">
+                <col style="width: 11%">
+                <col style="width: 6%">
+                <col style="width: 6%">
+                <col style="width: 9%">
+                <col style="width: 9%">
+                <col style="width: 10%">
+                <col style="width: 5%">
+                <col style="width: 9%">
+                <col style="width: 11%">
+            </colgroup>
             <thead>
                 <tr>
-                    <th>Sr.</th>
+                    <th>Sr. No.</th>
                     <th>Product Name</th>
                     <th>Code / HSN</th>
-                    <th>Packing</th>
-                    <th>Batch</th>
-                    <th class="num">Returned Qty</th>
+                    <th class="num">Qty</th>
                     <th>UOM</th>
-                    <th class="num">Original Rate</th>
-                    <th class="num">Discount % / Amt</th>
-                    <th class="num">Taxable Amount</th>
+                    <th class="num">Rate</th>
+                    <th class="num">Disc.</th>
+                    <th class="num">Taxable Amt.</th>
                     <th class="num">GST %</th>
-                    <th class="num">GST Amount</th>
-                    <th class="num">Credit Amount</th>
+                    <th class="num">GST Amt.</th>
+                    <th class="num">Credit Amt.</th>
                 </tr>
             </thead>
             <tbody>
@@ -201,10 +229,8 @@
                             @endif
                         </td>
                         <td class="wrap">{{ $line['code_hsn'] }}</td>
-                        <td class="wrap">{{ $line['packing'] }}</td>
-                        <td class="wrap">{{ $line['batch'] }}</td>
                         <td class="num">{{ $line['quantity'] }}</td>
-                        <td>{{ $line['uom'] }}</td>
+                        <td class="wrap">{{ $line['uom'] }}</td>
                         <td class="num">{{ $line['rate'] }}</td>
                         <td class="num">{{ $line['discount'] }}</td>
                         <td class="num">{{ $line['taxable'] }}</td>
@@ -214,26 +240,39 @@
                     </tr>
                 @empty
                     <tr>
-                        <td class="empty" colspan="13">No items recorded on this credit note.</td>
+                        <td class="empty" colspan="11">No items recorded on this credit note.</td>
                     </tr>
                 @endforelse
             </tbody>
         </table>
     @else
         <table class="items">
+            <colgroup>
+                <col style="width: 4%">
+                <col style="width: 16%">
+                <col style="width: 11%">
+                <col style="width: 6%">
+                <col style="width: 6%">
+                <col style="width: 10%">
+                <col style="width: 10%">
+                <col style="width: 9%">
+                <col style="width: 8%">
+                <col style="width: 9%">
+                <col style="width: 11%">
+            </colgroup>
             <thead>
                 <tr>
-                    <th>Sr.</th>
+                    <th>Sr. No.</th>
                     <th>Product Name</th>
-                    <th>Packing</th>
-                    <th class="num">Applicable Qty</th>
-                    <th class="num">Original Billed Rate</th>
-                    <th class="num">Revised Rate</th>
-                    <th class="num">Rate Difference</th>
-                    <th class="num">Taxable Credit</th>
+                    <th>Code / HSN</th>
+                    <th class="num">Qty</th>
+                    <th>UOM</th>
+                    <th class="num">Orig. Rate</th>
+                    <th class="num">Rev. Rate</th>
+                    <th class="num">Diff.</th>
                     <th class="num">GST %</th>
-                    <th class="num">GST Amount</th>
-                    <th class="num">Credit Amount</th>
+                    <th class="num">GST Amt.</th>
+                    <th class="num">Credit Amt.</th>
                 </tr>
             </thead>
             <tbody>
@@ -246,12 +285,12 @@
                                 <div class="reason">{{ $line['reason'] }}</div>
                             @endif
                         </td>
-                        <td class="wrap">{{ $line['packing'] }}</td>
+                        <td class="wrap">{{ $line['code_hsn'] }}</td>
                         <td class="num">{{ $line['quantity'] }}</td>
+                        <td class="wrap">{{ $line['uom'] }}</td>
                         <td class="num">{{ $line['original_rate'] }}</td>
                         <td class="num">{{ $line['revised_rate'] }}</td>
                         <td class="num">{{ $line['rate_difference'] }}</td>
-                        <td class="num">{{ $line['taxable'] }}</td>
                         <td class="num">{{ $line['gst_percent'] }}</td>
                         <td class="num">{{ $line['gst_amount'] }}</td>
                         <td class="num">{{ $line['final'] }}</td>
@@ -307,12 +346,26 @@
                 <td class="label">Round Off</td>
                 <td class="num">{{ $summary['round_off_label'] }}</td>
             </tr>
+            <tr>
+                <td class="label">Original Credit Note Amount</td>
+                <td class="num">{{ $summary['original_label'] }}</td>
+            </tr>
+            @foreach ($summary['charges'] as $charge)
+                <tr>
+                    <td class="label">{{ $charge['particulars'] }}</td>
+                    <td class="num">{{ $charge['amount_label'] }}</td>
+                </tr>
+            @endforeach
+            <tr>
+                <td class="label">Total Deduction Charges</td>
+                <td class="num">{{ $summary['deduction_label'] }}</td>
+            </tr>
             <tr class="net">
-                <td class="label">Net Credit Note Amount</td>
+                <td class="label">Final Net Credit Note Amount</td>
                 <td class="num">{{ $summary['net_label'] }}</td>
             </tr>
         </table>
-        <p class="words"><strong>Amount in words:</strong> {{ $summary['net_in_words'] }}</p>
+        <p class="words"><strong>Final net amount in words:</strong> {{ $summary['net_in_words'] }}</p>
     </div>
 
     <p class="section">Remarks</p>
@@ -402,8 +455,8 @@
             $size = 8;
             $text = 'Page {PAGE_NUM} of {PAGE_COUNT}';
             $width = $fontMetrics->getTextWidth($text, $font, $size);
-            $x = $pdf->get_width() - 28 - $width;
-            $y = $pdf->get_height() - 24;
+            $x = $pdf->get_width() - 20 - $width;
+            $y = $pdf->get_height() - 16;
             $pdf->page_text($x, $y, $text, $font, $size, [0, 0, 0]);
         }
     </script>
