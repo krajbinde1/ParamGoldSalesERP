@@ -22,6 +22,14 @@ class ViewCreditNote extends ViewRecord
         $record = $this->getRecord();
 
         return [
+            Action::make('downloadPdf')
+                ->label('Download PDF')
+                ->icon('heroicon-o-arrow-down-tray')
+                ->color('info')
+                ->visible(fn (): bool => Gate::forUser(auth()->user())->allows('view', $record))
+                ->authorize(fn (): bool => Gate::forUser(auth()->user())->allows('view', $record))
+                ->url(fn (): string => route('filament.admin.credit-notes.pdf', ['creditNote' => $record->getKey()]))
+                ->openUrlInNewTab(),
             Action::make('approveProduction')
                 ->label('Approve Factory Return')
                 ->color('success')

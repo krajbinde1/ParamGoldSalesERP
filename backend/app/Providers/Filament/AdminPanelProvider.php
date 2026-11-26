@@ -10,6 +10,7 @@ use App\Filament\Widgets\AccountWidget;
 use App\Filament\Widgets\FilamentInfoWidget;
 use App\Filament\Widgets\ProductionOrderStatsWidget;
 use App\Http\Controllers\Admin\CompanyTransportLedgerExportController;
+use App\Http\Controllers\Admin\CreditNotePdfController;
 use App\Http\Controllers\Admin\InventoryStockReportPdfController;
 use App\Http\Controllers\Admin\ProductionBatchSheetPrintController;
 use App\Http\Controllers\Admin\TotalOutstandingPdfController;
@@ -101,6 +102,10 @@ class AdminPanelProvider extends PanelProvider
                     ->name('live-tracking.snapshot');
                 Route::get('/live-tracking/{employee}/route', [LiveTrackingController::class, 'route'])
                     ->name('live-tracking.route');
+
+                Route::get('/credit-notes/{creditNote}/pdf', CreditNotePdfController::class)
+                    ->whereNumber('creditNote')
+                    ->name('credit-notes.pdf');
 
                 Route::get('/company-transport-ledger/print', [CompanyTransportLedgerExportController::class, 'print'])
                     ->name('company-transport-ledger.print');

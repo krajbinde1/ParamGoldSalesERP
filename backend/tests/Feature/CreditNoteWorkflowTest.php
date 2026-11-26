@@ -7,6 +7,7 @@ use App\Enums\StockTransactionType;
 use App\Enums\UserRole;
 use App\Models\CreditNote;
 use App\Models\Dealer;
+use App\Models\DealerCreditLimit;
 use App\Models\Employee;
 use App\Models\DealerTallyEntry;
 use App\Models\Order;
@@ -1208,4 +1209,86 @@ it('keeps create response fast when a reporting manager exists for push notifica
 
     expect($elapsedMs)->toBeLessThan(2000)
         ->and(CreditNote::query()->count())->toBe(1);
+});
+
+it('lets the creating employee edit and save a move-to-dealer destination order', function () {
+    $employee = creditNoteEmployee(UserRole::Employee, '9300000127');
+    $returning = creditNoteDealer($employee);
+    $destination = Dealer::query()->create([
+        'firm_name' => 'Destination Dealer '.$employee->id,
+        'owner_name' => 'Owner Two',
+        'mobile' => '95'.str_pad((string) $employee->id, 8, '5', STR_PAD_LEFT),
+        'address' => '456 Other Street',
+        'state' => 'Maharashtra',
+        'district' => 'Pune',
+        'taluka' => 'Haveli',
+        'pincode' => '411002',
+        'village' => 'Other Village',
+        'status' => true,
+        'assigned_employee_id' => $employee->id,
+    ]);
+    $product = creditNoteProduct();
+
+    $this->actingAs($employee->user, 'sanctum')
+        ->postJson('/api/employee/credit-notes', salesReturnPayload($returning, $product, [
+            'move_to' => CreditNote::MOVE_TO_DEALER,
+            'destination_dealer_id' => $destination->id,
+            'bill_reference' => 'INV-EDIT-1',
+        ]))
+        ->assertCreated();
+
+    $order = Order::query()
+        ->where('credit_note_link_role', Order::CREDIT_NOTE_LINK_DESTINATION)
+        ->firstOrFail();
+
+    DealerCreditLimit::query()->create([
+        'dealer_id' => $destination->id,
+        'base_limit' => 1,
+    ]);
+
+    $this->actingAs($employee->user, 'sanctum')
+        ->getJson('/api/employee/dealers/'.$destination->id.'/credit-check?'.http_build_query([
+            'order_amount' => $order->grand_total,
+            'exclude_order_id' => $order->id,
+        ]))
+        ->assertOk()
+        ->assertJsonPath('data.blocks_order', false);
+
+    $response = $this->actingAs($employee->user, 'sanctum')
+        ->putJson("/api/employee/orders/{$order->id}", [
+            'dealer_id' => $destination->id,
+            'remarks' => 'Edited destination order',
+            'items' => [[
+                'product_id' => $product->id,
+                'case_quantity' => 2,
+                'rate_per_no' => 150,
+                'discount_type' => 'percentage',
+                'discount_value' => 0,
+                'gst_percentage' => 18,
+            ]],
+        ]);
+
+    $response->assertOk();
+
+    expect($order->fresh()->remarks)->toBe('Edited destination order')
+        ->and((int) $order->fresh()->items()->first()->case_quantity)->toBe(2)
+        ->and($order->fresh()->credit_note_link_role)->toBe(Order::CREDIT_NOTE_LINK_DESTINATION)
+        ->and($order->fresh()->source_credit_note_id)->not->toBeNull()
+        ->and($order->fresh()->status)->toBe(Order::STATUS_PENDING_APPROVAL);
+
+    $this->actingAs($employee->user, 'sanctum')
+        ->postJson('/api/employee/orders', [
+            'dealer_id' => $destination->id,
+            'remarks' => 'Normal order still checked',
+            'items' => [[
+                'product_id' => $product->id,
+                'case_quantity' => 1,
+                'rate_per_no' => 150,
+                'discount_type' => 'percentage',
+                'discount_value' => 0,
+                'gst_percentage' => 18,
+            ]],
+        ])
+        ->assertStatus(422)
+        ->assertJsonPath('message', 'Credit Limit Exceeded');
 });

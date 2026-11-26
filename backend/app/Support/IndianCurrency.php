@@ -73,4 +73,100 @@ final class IndianCurrency
 
         return $groupedRest.','.$lastThree;
     }
+
+    /**
+     * Spell a rupee amount for printed accounting documents.
+     * Uses the saved numeric value only; it does not round or recalculate it.
+     */
+    public static function inWords(float|int|string|null $amount): string
+    {
+        $value = round((float) ($amount ?? 0), 2);
+        $negative = $value < 0;
+        $abs = abs($value);
+        $rupees = (int) floor($abs + 0.0000001);
+        $paise = (int) round(($abs - $rupees) * 100);
+
+        if ($paise === 100) {
+            $rupees++;
+            $paise = 0;
+        }
+
+        $text = 'Rupees '.self::integerInWords($rupees);
+        if ($paise > 0) {
+            $text .= ' and '.self::integerInWords($paise).' Paise';
+        }
+        $text .= ' Only';
+
+        return $negative ? 'Minus '.$text : $text;
+    }
+
+    private static function integerInWords(int $number): string
+    {
+        if ($number === 0) {
+            return 'Zero';
+        }
+
+        $parts = [];
+        $crore = intdiv($number, 10000000);
+        $number %= 10000000;
+        $lakh = intdiv($number, 100000);
+        $number %= 100000;
+        $thousand = intdiv($number, 1000);
+        $number %= 1000;
+
+        if ($crore > 0) {
+            $parts[] = self::belowThousand($crore).' Crore';
+        }
+        if ($lakh > 0) {
+            $parts[] = self::belowThousand($lakh).' Lakh';
+        }
+        if ($thousand > 0) {
+            $parts[] = self::belowThousand($thousand).' Thousand';
+        }
+        if ($number > 0) {
+            $parts[] = self::belowThousand($number);
+        }
+
+        return implode(' ', $parts);
+    }
+
+    private static function belowThousand(int $number): string
+    {
+        $words = [];
+        $hundreds = intdiv($number, 100);
+        $rest = $number % 100;
+
+        if ($hundreds > 0) {
+            $words[] = self::belowHundred($hundreds).' Hundred';
+        }
+        if ($rest > 0) {
+            $words[] = self::belowHundred($rest);
+        }
+
+        return implode(' ', $words);
+    }
+
+    private static function belowHundred(int $number): string
+    {
+        $ones = [
+            0 => 'Zero', 1 => 'One', 2 => 'Two', 3 => 'Three', 4 => 'Four',
+            5 => 'Five', 6 => 'Six', 7 => 'Seven', 8 => 'Eight', 9 => 'Nine',
+            10 => 'Ten', 11 => 'Eleven', 12 => 'Twelve', 13 => 'Thirteen',
+            14 => 'Fourteen', 15 => 'Fifteen', 16 => 'Sixteen', 17 => 'Seventeen',
+            18 => 'Eighteen', 19 => 'Nineteen',
+        ];
+        $tens = [
+            2 => 'Twenty', 3 => 'Thirty', 4 => 'Forty', 5 => 'Fifty',
+            6 => 'Sixty', 7 => 'Seventy', 8 => 'Eighty', 9 => 'Ninety',
+        ];
+
+        if ($number < 20) {
+            return $ones[$number];
+        }
+
+        $ten = intdiv($number, 10);
+        $one = $number % 10;
+
+        return $one === 0 ? $tens[$ten] : $tens[$ten].' '.$ones[$one];
+    }
 }

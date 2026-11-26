@@ -52,6 +52,7 @@ final class DealerCreditExposureService
             pendingExposure: $this->pendingExposure($dealer, $excludeOrderId),
             profile: $profile,
             newOrderAmount: $newOrderAmount,
+            blockWhenProjectedReachesLimit: $this->blocksProjectedLimit($excludeOrderId),
         );
     }
 
@@ -145,6 +146,7 @@ final class DealerCreditExposureService
         float $pendingExposure,
         ?DealerCreditLimit $profile,
         float $newOrderAmount,
+        bool $blockWhenProjectedReachesLimit = true,
     ): DealerCreditAssessment {
         $outstanding = $this->money($outstanding);
         $pendingExposure = $this->money($pendingExposure);
@@ -176,7 +178,9 @@ final class DealerCreditExposureService
         $label = 'No Limit Set';
 
         if ($limitSet && $effective !== null) {
-            $crosses = $newOrderAmount > 0.0 && $projected >= $effective;
+            $crosses = $blockWhenProjectedReachesLimit
+                && $newOrderAmount > 0.0
+                && $projected >= $effective;
             $exceededBy = $this->money(max(0, $projected - $effective));
 
             if ($crosses) {
@@ -264,6 +268,22 @@ final class DealerCreditExposureService
                     AND dealer_tally_entries.removed_at IS NULL
               )
         ), 0)";
+    }
+
+    /**
+     * Move-to-dealer destination orders are created from the credit note
+     * without this guard. Editing one must not be rejected for the exposure
+     * that order already represents.
+     */
+    private function blocksProjectedLimit(?int $excludeOrderId): bool
+    {
+        if ($excludeOrderId === null) {
+            return true;
+        }
+
+        $order = Order::query()->find($excludeOrderId);
+
+        return ! ($order?->isCreditNoteDestinationOrder() ?? false);
     }
 
     private function money(mixed $value): float
